@@ -1,0 +1,51 @@
+# Cuts a patch release once a week when main has changed since the last
+# release. Dependency and base image updates reach users only through a
+# release: the weekly container rebuild tests the images but publishes
+# nothing. scripts/patch-release.sh releases only fixes and updates with
+# every check green; features and breaking changes are left to a person.
+name: patch-release
+
+on:
+  schedule:
+    # Every Tuesday, 05:17 UTC: after the Monday image rebuild and Wolfi
+    # lock refresh, so their fixes go out in the same week.
+    - cron: "17 5 * * 2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the decision without tagging
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: patch-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The name is excluded from the check-run test in the script.
+    name: Tag a patch release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the tag
+      actions: write # start release.yml
+      checks: read
+      statuses: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide, tag, and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash scripts/patch-release.sh

@@ -1,0 +1,37 @@
+# Reimg: the default single-container API + worker deployment.
+# The API listens on 127.0.0.1:8080 only; put a TLS reverse proxy in front
+# of it to publish it. Settings: environment variables in this file or .env.
+name: pixsheaf
+
+services:
+  pixsheaf:
+    image: ghcr.io/benerages/reimg:${IMAGE_TAG:-latest}
+    build: .
+    user: "10001:10001"
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"
+    environment:
+      PIXSHEAF_MAX_UPLOAD_MB: ${PIXSHEAF_MAX_UPLOAD_MB:-25}
+      PIXSHEAF_MAX_CONCURRENCY: ${PIXSHEAF_MAX_CONCURRENCY:-2}
+      PIXSHEAF_JOB_MEMORY_MB: ${PIXSHEAF_JOB_MEMORY_MB:-1024}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,noexec,nosuid,nodev,mode=1777
+      # The sticky, non-listable parent lets UID 10001 create the private
+      # socket directory; entrypoint.sh creates private/ with mode 0700.
+      - /run/pixsheaf:size=1m,noexec,nosuid,nodev,mode=1733
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 2560m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

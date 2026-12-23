@@ -1,0 +1,8 @@
+# Optional: run the single Reimg container (API + worker) under gVisor.
+# Requires runsc installed and registered as a Docker runtime:
+#   docker compose -f compose.yaml -f deploy/compose.gvisor.yaml up -d
+# This override targets the default single container, not the legacy
+# api/worker services in compose.upstream.yaml.
+services:
+  pixsheaf:
+    runtime: runsc

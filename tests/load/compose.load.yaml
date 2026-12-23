@@ -1,0 +1,8 @@
+# Load test overrides for the default single Reimg container: one client (k6
+# on the host) runs several batches at once, so the per-client limits are
+# raised. All other limits keep their defaults.
+services:
+  pixsheaf:
+    environment:
+      PIXSHEAF_REQUESTS_PER_MINUTE: "100000"
+      PIXSHEAF_MAX_JOBS_PER_CLIENT: "100"

@@ -1,0 +1,23 @@
+# Go
+/coverage.out
+/bin/
+
+# Web
+node_modules/
+/web/playwright-report/
+/web/test-results/
+/internal/ui/dist/*
+!/internal/ui/dist/index.html
+
+# Native VTracer build
+/native/vtracer/target/
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.idea/
+.DS_Store
+*.swp

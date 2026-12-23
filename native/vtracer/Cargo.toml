@@ -1,0 +1,19 @@
+[package]
+name = "reimg-vtracer"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+visioncortex = "=0.9.3"
+vtracer = "=1.0.0"
+
+[profile.release]
+panic = "unwind"
+strip = true
+lto = "thin"
+codegen-units = 1

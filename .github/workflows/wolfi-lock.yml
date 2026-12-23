@@ -1,0 +1,74 @@
+# Refreshes the worker's Wolfi base digest and package lock every week
+# (ADR 0018). Renovate cannot update apk locks, and without a refresh the
+# weekly rebuild would not pick up codec fixes. The job verifies the new
+# lock with the libvips tests and opens a pull request.
+#
+# Pull requests opened with GITHUB_TOKEN do not trigger other workflows, so
+# the job starts ci, container, and codeql on the branch by hand
+# (workflow_dispatch is exempt from that rule). Their check runs land on
+# the branch head and satisfy the required checks of the pull request.
+# Requires: Settings > Actions > General > "Allow GitHub Actions to create
+# and approve pull requests".
+name: wolfi-lock
+
+on:
+  schedule:
+    # Mondays 03:41 UTC, before the weekly container rebuild.
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wolfi-lock
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh Wolfi lock
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write # start the required checks on the branch
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve pins
+        run: bash scripts/update-worker-pins.sh
+      - name: Check for changes
+        id: diff
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Lock is current."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git --no-pager diff --stat
+          fi
+      - name: Verify with the libvips tests
+        if: steps.diff.outputs.changed == 'true'
+        run: docker build --file deploy/docker/worker.Dockerfile --target test .
+      - name: Open pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="chore/wolfi-lock-$(date -u +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+          git switch -c "$branch"
+          git commit -am "build(worker): refresh Wolfi base digest and package lock"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "build(worker): refresh Wolfi base digest and package lock" \
+            --body "Weekly refresh by the wolfi-lock workflow (ADR 0018). The libvips tests passed with the new lock; ci, container, and codeql were started on this branch for the required checks."
+          for workflow in ci.yml container.yml codeql.yml; do
+            gh workflow run "$workflow" --ref "$branch"
+          done

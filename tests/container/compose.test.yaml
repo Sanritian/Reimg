@@ -1,0 +1,5 @@
+# Single-container test overlay. Use tests/container/run.sh, which selects
+# this file with compose.yaml and validates the merged configuration first.
+services:
+  pixsheaf:
+    restart: "no"

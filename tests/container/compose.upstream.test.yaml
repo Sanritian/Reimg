@@ -1,0 +1,10 @@
+# Legacy dual-container compatibility test overlay. This is used only by
+#   tests/container/run.sh upstream
+# The worker selfcheck's no-network and read-only-socket assertions apply to
+# this split deployment, not to the default single Reimg container.
+services:
+  worker:
+    command: ["selfcheck"]
+    restart: "no"
+  api:
+    restart: "no"
