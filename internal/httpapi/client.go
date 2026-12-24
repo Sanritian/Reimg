@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -200,4 +201,14 @@ func limitClients(ids clientIdentifier, limiter *rateLimiter, logger *slog.Logge
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// fromTrustedProxy reports whether the immediate peer is a configured trusted proxy.
+func (c clientIdentifier) fromTrustedProxy(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && c.isTrusted(addr)
 }

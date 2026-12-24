@@ -18,7 +18,9 @@ const cookiePrefix = "__Host-pixsheaf-"
 // Sec-Fetch-Site where the browser sends it, and by Origin otherwise.
 // Requests without either header (API clients, curl) pass; they cannot
 // carry the job token without the client knowing it.
-func sameOrigin(r *http.Request) bool {
+func sameOrigin(r *http.Request) bool { return sameOriginForwarded(r, clientIdentifier{}) }
+
+func sameOriginForwarded(r *http.Request, identifier clientIdentifier) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "cross-site", "same-site":
 		return false
@@ -36,7 +38,33 @@ func sameOrigin(r *http.Request) bool {
 	// request arrives over HTTP while the page origin is https. Host names
 	// are compared case-insensitively in ASCII only; strings.EqualFold
 	// would treat any two invalid UTF-8 bytes as equal.
-	return lowerASCII(u.Host) == lowerASCII(r.Host)
+	if lowerASCII(u.Host) == lowerASCII(r.Host) {
+		return true
+	}
+	// Behind a trusted proxy that rewrites Host to an internal address,
+	// the public host arrives in X-Original-Host / X-Forwarded-Host.
+	if !identifier.fromTrustedProxy(r) {
+		return false
+	}
+	for _, header := range []string{"X-Original-Host", "X-Forwarded-Host"} {
+		host := r.Header.Get(header)
+		for i := 0; i < len(host); i++ {
+			if host[i] == 44 {
+				host = host[:i]
+				break
+			}
+		}
+		for len(host) > 0 && host[0] == 32 {
+			host = host[1:]
+		}
+		for len(host) > 0 && host[len(host)-1] == 32 {
+			host = host[:len(host)-1]
+		}
+		if host != "" && lowerASCII(host) == lowerASCII(u.Host) {
+			return true
+		}
+	}
+	return false
 }
 
 func lowerASCII(s string) string {
@@ -50,9 +78,9 @@ func lowerASCII(s string) string {
 }
 
 // csrf wraps state-changing handlers with the same-origin check.
-func csrf(next http.HandlerFunc) http.HandlerFunc {
+func csrf(identifier clientIdentifier, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !sameOrigin(r) {
+		if !sameOriginForwarded(r, identifier) {
 			writeProblem(w, http.StatusForbidden, codeCrossOrigin, "cross-origin requests are not allowed")
 			return
 		}
