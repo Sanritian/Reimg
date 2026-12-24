@@ -49,6 +49,53 @@ cosign verify ghcr.io/benerages/reimg:<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+## 反向代理（HTTPS）
+
+Reimg 默认只监听容器内的 `:8080`，`compose.yaml` 只把它映射到宿主机回环地址 `127.0.0.1:8080`。从其他机器访问时，请在前端放置终止 TLS 的反向代理，并通过 HTTPS 访问；作业 Cookie 固定带 `Secure`，在非 `localhost` 的明文 HTTP 下，依赖 Cookie 的事件流和下载功能不可用。
+
+反向代理需要：
+
+- 仅启用 TLS 1.2/1.3，并使用受信任的证书；
+- 返回 `Strict-Transport-Security: max-age=63072000; includeSubDomains`；
+- 将 HTTP 重定向到 HTTPS；
+- 使用独立主机名，不要部署在与其他应用共享站点的子路径下；
+- 不缓存 `/api/` 响应，不对事件流 `/api/v1/jobs/{id}/events` 做代理缓冲；
+- 请求体上限不小于 `PIXSHEAF_MAX_UPLOAD_MB` 和 `PIXSHEAF_MAX_ARCHIVE_MB`；
+- 透传 `X-Forwarded-For`，并将代理地址加入 `PIXSHEAF_TRUSTED_PROXIES`。
+
+Caddy 示例：
+
+```caddyfile
+reimg.example.org {
+	header Strict-Transport-Security "max-age=63072000; includeSubDomains"
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+Nginx 示例：
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name reimg.example.org;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+    client_max_body_size 110m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+`PIXSHEAF_TRUSTED_PROXIES` 接受逗号分隔的 CIDR。在默认 Compose 端口映射下，宿主机上的反向代理会经过 Docker 网桥访问 API，API 看到的对端通常是网桥网关（例如 `172.18.0.1`），因此需要把该网段加入 `PIXSHEAF_TRUSTED_PROXIES`；可用 `docker network inspect pixsheaf_default` 查看子网。若代理直接经 `127.0.0.1` 访问或通过本机 SSH 隧道接入，则设置为 `127.0.0.1/32`。只有来自受信任代理的 `X-Forwarded-For` 才会被读取，并取最右侧的非受信任地址作为客户端 IP（用于限速和公平队列）。
+
+上传默认匿名；如需访问控制，可在反向代理上配置 Basic Auth 或 forward auth，无需修改 Reimg。完整说明与更多示例见 [docs/deployment.md](docs/deployment.md)。
+
 ## API
 
 Web UI 的所有功能均可通过版本化 REST API（`/api/v1`）访问，接口规范见 [api/openapi.yaml](api/openapi.yaml)，使用说明见 [docs/api.md](docs/api.md)。
